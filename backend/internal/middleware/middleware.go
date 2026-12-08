@@ -5,6 +5,7 @@ package middleware
 import (
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -15,52 +16,86 @@ const (
 	CSRFHeader = "X-Requested-With"
 )
 
-// CSRF は GET/HEAD/OPTIONS 以外のリクエストに CSRFHeader を要求する。
-func CSRF(onFail http.HandlerFunc) func(http.Handler) http.Handler {
+// RequireCSRFHeader は状態を変更するリクエストに CSRFHeader を要求する中継処理を作る。
+// 引数: onFail (http.HandlerFunc) ヘッダーが無いときの応答
+// 戻り値: (func(http.Handler) http.Handler) 次の処理を包む関数
+func RequireCSRFHeader(onFail http.HandlerFunc) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch r.Method {
-			case http.MethodGet, http.MethodHead, http.MethodOptions:
-			default:
-				if r.Header.Get(CSRFHeader) == "" {
-					onFail(w, r)
-					return
-				}
+			// 状態を変えるのにヘッダーが無いリクエストを拒否
+			if !isSafeMethod(r.Method) && r.Header.Get(CSRFHeader) == "" {
+				onFail(w, r)
+				return
 			}
+
+			// 次の処理へ渡す
 			next.ServeHTTP(w, r)
 		})
 	}
 }
 
-// Recover は panic を 500 に変換してサーバーの停止を防ぐ。
-func Recover(next http.Handler) http.Handler {
+// isSafeMethod は状態を変更しない HTTP メソッドか調べる。
+// 引数: method (string) HTTP メソッド
+// 戻り値: (bool) GET/HEAD/OPTIONS なら true
+func isSafeMethod(method string) bool {
+	return slices.Contains([]string{http.MethodGet, http.MethodHead, http.MethodOptions}, method)
+}
+
+// RecoverPanic は panic を 500 に変換してサーバーの停止を防ぐ。
+// 引数: next (http.Handler) 包む対象
+// 戻り値: (http.Handler) panic を回復する処理
+func RecoverPanic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
-			if rec := recover(); rec != nil {
-				slog.Error("panic", "err", rec, "path", r.URL.Path)
-				http.Error(w, "internal error", http.StatusInternalServerError)
-			}
-		}()
+		// panic 時の回復を予約
+		defer respondToPanic(w, r)
+
+		// 次の処理へ渡す
 		next.ServeHTTP(w, r)
 	})
 }
 
-type statusWriter struct {
+// respondToPanic は panic を記録して 500 を返す。recover のため defer で直接呼ぶこと。
+// 引数: w (http.ResponseWriter) 応答先, r (*http.Request) 処理中のリクエスト
+// 戻り値: なし
+func respondToPanic(w http.ResponseWriter, r *http.Request) {
+	// panic が無ければ何もしない
+	recovered := recover()
+	if recovered == nil {
+		return
+	}
+
+	// 記録して 500 を返す
+	slog.Error("panic", "err", recovered, "path", r.URL.Path)
+	http.Error(w, "internal error", http.StatusInternalServerError)
+}
+
+// statusRecorder は応答のステータスを覚える。
+type statusRecorder struct {
 	http.ResponseWriter
 	status int
 }
 
-func (w *statusWriter) WriteHeader(code int) {
+// WriteHeader はステータスを記録してから送る。
+// 引数: code (int) HTTP ステータス
+// 戻り値: なし
+func (w *statusRecorder) WriteHeader(code int) {
 	w.status = code
 	w.ResponseWriter.WriteHeader(code)
 }
 
-// Logger はリクエストを構造化ログに出す。
-func Logger(next http.Handler) http.Handler {
+// LogRequest はリクエストを構造化ログに出す。
+// 引数: next (http.Handler) 包む対象
+// 戻り値: (http.Handler) ログを出す処理
+func LogRequest(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 処理時間とステータスの計測準備
 		start := time.Now()
-		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(sw, r)
-		slog.Info("request", "method", r.Method, "path", r.URL.Path, "status", sw.status, "ms", time.Since(start).Milliseconds())
+		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+
+		// 次の処理を実行
+		next.ServeHTTP(recorder, r)
+
+		// 結果の記録
+		slog.Info("request", "method", r.Method, "path", r.URL.Path, "status", recorder.status, "ms", time.Since(start).Milliseconds())
 	})
 }

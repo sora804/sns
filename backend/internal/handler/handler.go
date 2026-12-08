@@ -3,14 +3,7 @@
 package handler
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"log/slog"
 	"net/http"
-	"strconv"
-
-	"github.com/ogen-go/ogen/ogenerrors"
 
 	"github.com/sora804/sns/backend/internal/domain"
 	"github.com/sora804/sns/backend/internal/gen"
@@ -18,172 +11,87 @@ import (
 	"github.com/sora804/sns/backend/internal/usecase"
 )
 
+// Deps は handler が使うユースケースと設定。
 type Deps struct {
 	Auth         *usecase.AuthUsecase
 	Posts        *usecase.PostUsecase
-	Social       *usecase.SocialUsecase
+	Profiles     *usecase.ProfileUsecase
+	Follows      *usecase.FollowUsecase
+	Likes        *usecase.LikeUsecase
 	CookieSecure bool
 }
 
-// API は gen.Handler と gen.SecurityHandler を実装する。
-type API struct{ Deps }
+// API は目的別の handler を束ねて gen.Handler と gen.SecurityHandler を実装する。
+type API struct {
+	*AuthHandler
+	*UserHandler
+	*PostHandler
+	*ErrorResponder
+}
 
 var (
 	_ gen.Handler         = (*API)(nil)
 	_ gen.SecurityHandler = (*API)(nil)
 )
 
-// NewRouter は /api/v1 配下のルーティングを組み立てる。
-func NewRouter(d Deps) (http.Handler, error) {
-	api := &API{d}
-	srv, err := gen.NewServer(api, api,
-		gen.WithPathPrefix("/api/v1"),
-		gen.WithErrorHandler(api.errorHandler),
-		gen.WithNotFound(func(w http.ResponseWriter, r *http.Request) {
-			writeError(w, api.NewError(r.Context(), domain.ErrNotFound))
-		}),
-		gen.WithMethodNotAllowed(func(w http.ResponseWriter, r *http.Request, _ string) {
-			writeError(w, apiError(http.StatusMethodNotAllowed, "method_not_allowed", "許可されていないメソッドです", ""))
-		}),
-	)
+// newAPI は依存を目的別の handler に配る。
+// 引数: deps (Deps) ユースケースと設定
+// 戻り値: (*API) 組み立てた handler
+func newAPI(deps Deps) *API {
+	return &API{
+		AuthHandler:    &AuthHandler{auth: deps.Auth, cookieSecure: deps.CookieSecure},
+		UserHandler:    &UserHandler{profiles: deps.Profiles, follows: deps.Follows},
+		PostHandler:    &PostHandler{posts: deps.Posts, likes: deps.Likes},
+		ErrorResponder: &ErrorResponder{},
+	}
+}
+
+// NewRouter はルーティングと共通処理を組み立てる。
+// 引数: deps (Deps) ユースケースと設定
+// 戻り値: (http.Handler) サーバーに渡す処理, (error) 生成コードの初期化失敗
+func NewRouter(deps Deps) (http.Handler, error) {
+	const apiPrefix = "/api/v1"
+
+	// API サーバーの作成
+	apiServer, err := newAPIServer(newAPI(deps), apiPrefix)
 	if err != nil {
 		return nil, err
 	}
 
+	// 経路の登録
 	mux := http.NewServeMux()
-	mux.Handle("/api/v1/", srv)
+	mux.Handle(apiPrefix+"/", apiServer)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 
-	var root http.Handler = mux
-	root = middleware.CSRF(func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, apiError(http.StatusForbidden, "csrf", "リクエストが不正です", ""))
-	})(root)
-	root = middleware.Logger(root)
-	root = middleware.Recover(root)
-	return root, nil
+	// 共通処理で包む
+	return applyMiddleware(mux), nil
 }
 
-// ---- 認証（OpenAPI の security: sessionCookie） ----
-
-type ctxKey struct{}
-
-type session struct {
-	user  *domain.User
-	token string
-}
-
-func sessionFrom(ctx context.Context) (session, bool) {
-	s, ok := ctx.Value(ctxKey{}).(session)
-	return s, ok
-}
-
-// viewerID はログイン中のユーザーIDを返す。未ログインなら 0。
-func viewerID(ctx context.Context) int64 {
-	if s, ok := sessionFrom(ctx); ok {
-		return s.user.ID
-	}
-	return 0
-}
-
-// HandleSessionCookie は Cookie からユーザーを解決する。
-// 無効なセッションは「未ログイン」として扱う（任意認証のAPIは通し、必須のAPIは 401 になる）。
-func (a *API) HandleSessionCookie(ctx context.Context, _ gen.OperationName, t gen.SessionCookie) (context.Context, error) {
-	u, err := a.Auth.Authenticate(ctx, t.APIKey)
-	if errors.Is(err, domain.ErrUnauthorized) {
-		return ctx, ogenerrors.ErrSkipServerSecurity
-	}
-	if err != nil {
-		return ctx, err
-	}
-	return context.WithValue(ctx, ctxKey{}, session{user: u, token: t.APIKey}), nil
-}
-
-// ---- エラー変換 ----
-
-func apiError(status int, code, message, field string) *gen.ErrorStatusCode {
-	e := gen.Error{Code: code, Message: message}
-	if field != "" {
-		e.Field = gen.NewOptString(field)
-	}
-	return &gen.ErrorStatusCode{StatusCode: status, Response: e}
-}
-
-// NewError は業務エラーなどを HTTP ステータスとエラー本文に変換する。想定外のエラーは詳細を隠す。
-func (a *API) NewError(_ context.Context, err error) *gen.ErrorStatusCode {
-	var (
-		ve  *domain.ValidationError
-		sec *ogenerrors.SecurityError
+// newAPIServer は生成されたサーバーに、エラー時の応答をそろえて設定する。
+// 引数: api (*API) handler, prefix (string) パスの接頭辞
+// 戻り値: (http.Handler) API サーバー, (error) 初期化の失敗
+func newAPIServer(api *API, prefix string) (http.Handler, error) {
+	return gen.NewServer(api, api,
+		gen.WithPathPrefix(prefix),
+		gen.WithErrorHandler(api.handleError),
+		gen.WithNotFound(func(w http.ResponseWriter, r *http.Request) {
+			writeError(w, api.NewError(r.Context(), domain.ErrNotFound))
+		}),
+		gen.WithMethodNotAllowed(func(w http.ResponseWriter, _ *http.Request, _ string) {
+			writeError(w, buildError(errorDetail{status: http.StatusMethodNotAllowed, code: "method_not_allowed", message: "許可されていないメソッドです"}))
+		}),
 	)
-	switch {
-	case errors.As(err, &ve):
-		return apiError(http.StatusBadRequest, "validation_error", ve.Message, ve.Field)
-	case errors.As(err, &sec), errors.Is(err, domain.ErrUnauthorized):
-		return apiError(http.StatusUnauthorized, "unauthorized", "ログインが必要です", "")
-	case errors.Is(err, domain.ErrForbidden):
-		return apiError(http.StatusForbidden, "forbidden", "この操作は許可されていません", "")
-	case errors.Is(err, domain.ErrNotFound):
-		return apiError(http.StatusNotFound, "not_found", "見つかりません", "")
-	case errors.Is(err, domain.ErrConflict):
-		return apiError(http.StatusConflict, "conflict", "すでに使われています", "")
-	}
-	// ogen がリクエストの解析・検証で返すエラー（JSON形式の誤り、制約違反など）は 400
-	if ogenerrors.ErrorCode(err) == http.StatusBadRequest {
-		return apiError(http.StatusBadRequest, "validation_error", "入力が正しくありません", "")
-	}
-	slog.Error("unhandled", "err", err)
-	return apiError(http.StatusInternalServerError, "internal_error", "サーバーエラーが発生しました", "")
 }
 
-// errorHandler は ogen 内部で起きたエラー（認証・解析・検証）を同じ形式で返す。
-func (a *API) errorHandler(ctx context.Context, w http.ResponseWriter, _ *http.Request, err error) {
-	writeError(w, a.NewError(ctx, err))
-}
+// applyMiddleware は横断的な処理を重ねる。外側から panic 回復、ログ、CSRF の順。
+// 引数: next (http.Handler) 包む対象
+// 戻り値: (http.Handler) 包んだ処理
+func applyMiddleware(next http.Handler) http.Handler {
+	// CSRF 対策
+	protected := middleware.RequireCSRFHeader(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, buildError(errorDetail{status: http.StatusForbidden, code: "csrf", message: "リクエストが不正です"}))
+	})(next)
 
-func writeError(w http.ResponseWriter, e *gen.ErrorStatusCode) {
-	// 生成された MarshalJSON を使うため、ポインタで渡す（Field が未設定のときも正しく出力される）
-	body, err := json.Marshal(&e.Response)
-	if err != nil {
-		slog.Error("encode error response", "err", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(e.StatusCode)
-	_, _ = w.Write(body)
-}
-
-// ---- 変換 ----
-
-func toUser(u *domain.User) gen.User {
-	return gen.User{Handle: u.Handle, DisplayName: u.DisplayName, Bio: u.Bio, CreatedAt: u.CreatedAt}
-}
-
-func toPost(v domain.PostView) gen.Post {
-	return gen.Post{ID: v.ID, Body: v.Body, CreatedAt: v.CreatedAt, AuthorHandle: v.AuthorHandle,
-		AuthorDisplayName: v.AuthorDisplayName, LikeCount: v.LikeCount, LikedByMe: v.LikedByMe}
-}
-
-func toPage(p *usecase.Page) *gen.PostPage {
-	out := &gen.PostPage{Items: make([]gen.Post, 0, len(p.Items))}
-	for _, v := range p.Items {
-		out.Items = append(out.Items, toPost(v))
-	}
-	if p.NextCursor == 0 {
-		out.NextCursor = gen.NilString{Null: true}
-	} else {
-		out.NextCursor = gen.NewNilString(strconv.FormatInt(p.NextCursor, 10))
-	}
-	return out
-}
-
-// parseCursor はクエリの cursor を数値にする。省略は 0（先頭から）。
-func parseCursor(s gen.OptString) (int64, error) {
-	if !s.IsSet() || s.Value == "" {
-		return 0, nil
-	}
-	n, err := strconv.ParseInt(s.Value, 10, 64)
-	if err != nil || n < 0 {
-		return 0, &domain.ValidationError{Field: "cursor", Message: "cursor が正しくありません"}
-	}
-	return n, nil
+	// ログと panic 回復
+	return middleware.RecoverPanic(middleware.LogRequest(protected))
 }

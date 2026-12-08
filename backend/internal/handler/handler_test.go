@@ -20,13 +20,23 @@ type client struct {
 	cookie *http.Cookie
 }
 
+type request struct {
+	method, path, body string
+	withoutCSRF        bool
+}
+
+// newServer はメモリ実装のルーターを作る。
+// 引数: なし
+// 戻り値: (http.Handler) ルーター
 func newServer() http.Handler {
 	s := memory.New()
 	hasher := security.NewArgon2Hasher(security.Argon2Params{Memory: 8, Time: 1, Threads: 1, KeyLen: 16, SaltLen: 8})
 	h, err := handler.NewRouter(handler.Deps{
-		Auth:   usecase.NewAuthUsecase(s.Users, s.Sessions, hasher),
-		Posts:  usecase.NewPostUsecase(s.Posts, s.Users),
-		Social: usecase.NewSocialUsecase(s.Users, s.Posts, s.Follows, s.LikeStore),
+		Auth:     usecase.NewAuthUsecase(s.Users, s.Sessions, hasher),
+		Posts:    usecase.NewPostUsecase(s.Posts, s.Users),
+		Profiles: usecase.NewProfileUsecase(s.Users),
+		Follows:  usecase.NewFollowUsecase(s.Users, s.Follows),
+		Likes:    usecase.NewLikeUsecase(s.Posts, s.Likes),
 	})
 	if err != nil {
 		panic(err)
@@ -34,11 +44,14 @@ func newServer() http.Handler {
 	return h
 }
 
-func (c *client) do(method, path, body string, withCSRF bool) *httptest.ResponseRecorder {
+// do はリクエストを送り、session Cookie を保持する。
+// 引数: call (request) 送る内容
+// 戻り値: (*httptest.ResponseRecorder) 応答
+func (c *client) do(call request) *httptest.ResponseRecorder {
 	c.t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req := httptest.NewRequest(call.method, call.path, strings.NewReader(call.body))
 	req.Header.Set("Content-Type", "application/json")
-	if withCSRF {
+	if !call.withoutCSRF {
 		req.Header.Set("X-Requested-With", "test")
 	}
 	if c.cookie != nil {
@@ -58,6 +71,9 @@ func (c *client) do(method, path, body string, withCSRF bool) *httptest.Response
 	return rec
 }
 
+// mustStatus はステータスが違えばテストを止める。
+// 引数: rec (*httptest.ResponseRecorder) 応答, want (int) 期待値
+// 戻り値: なし
 func (c *client) mustStatus(rec *httptest.ResponseRecorder, want int) {
 	c.t.Helper()
 	if rec.Code != want {
@@ -65,14 +81,20 @@ func (c *client) mustStatus(rec *httptest.ResponseRecorder, want int) {
 	}
 }
 
+// signup は登録してログインする。
+// 引数: handle (string) ハンドル
+// 戻り値: なし
 func (c *client) signup(handle string) {
 	c.t.Helper()
-	c.mustStatus(c.do("POST", "/api/v1/auth/register",
-		`{"handle":"`+handle+`","displayName":"`+handle+`","email":"`+handle+`@example.com","password":"password123"}`, true), 201)
-	c.mustStatus(c.do("POST", "/api/v1/auth/login",
-		`{"email":"`+handle+`@example.com","password":"password123"}`, true), 200)
+	c.mustStatus(c.do(request{method: "POST", path: "/api/v1/auth/register",
+		body: `{"handle":"` + handle + `","displayName":"` + handle + `","email":"` + handle + `@example.com","password":"password123"}`}), 201)
+	c.mustStatus(c.do(request{method: "POST", path: "/api/v1/auth/login",
+		body: `{"email":"` + handle + `@example.com","password":"password123"}`}), 200)
 }
 
+// TestFullFlow は投稿からログアウトまでの流れを確認する。
+// 引数: t (*testing.T) テストの実行状態
+// 戻り値: なし
 func TestFullFlow(t *testing.T) {
 	srv := newServer()
 	alice := &client{t: t, srv: srv}
@@ -81,7 +103,7 @@ func TestFullFlow(t *testing.T) {
 	bob.signup("bob")
 
 	// alice が投稿 → bob のホームには、フォローするまで出ない
-	rec := alice.do("POST", "/api/v1/posts", `{"body":"はじめての投稿"}`, true)
+	rec := alice.do(request{method: "POST", path: "/api/v1/posts", body: `{"body":"はじめての投稿"}`})
 	alice.mustStatus(rec, 201)
 	var post struct {
 		ID           int64  `json:"id"`
@@ -93,7 +115,7 @@ func TestFullFlow(t *testing.T) {
 	}
 
 	homeCount := func(c *client) int {
-		rec := c.do("GET", "/api/v1/timeline/home", "", false)
+		rec := c.do(request{method: "GET", path: "/api/v1/timeline/home"})
 		c.mustStatus(rec, 200)
 		var page struct {
 			Items []json.RawMessage `json:"items"`
@@ -104,44 +126,53 @@ func TestFullFlow(t *testing.T) {
 	if n := homeCount(bob); n != 0 {
 		t.Fatalf("フォロー前の bob のホーム = %d件", n)
 	}
-	bob.mustStatus(bob.do("PUT", "/api/v1/users/alice/follow", "", true), 204)
+	bob.mustStatus(bob.do(request{method: "PUT", path: "/api/v1/users/alice/follow"}), 204)
 	if n := homeCount(bob); n != 1 {
 		t.Fatalf("フォロー後の bob のホーム = %d件", n)
 	}
 
 	// いいね
-	bob.mustStatus(bob.do("PUT", "/api/v1/posts/"+itoa(post.ID)+"/like", "", true), 204)
-	rec = bob.do("GET", "/api/v1/posts/"+itoa(post.ID), "", false)
+	bob.mustStatus(bob.do(request{method: "PUT", path: "/api/v1/posts/" + itoa(post.ID) + "/like"}), 204)
+	rec = bob.do(request{method: "GET", path: "/api/v1/posts/" + itoa(post.ID)})
 	if !strings.Contains(rec.Body.String(), `"likeCount":1`) || !strings.Contains(rec.Body.String(), `"likedByMe":true`) {
 		t.Errorf("いいねが反映されていない: %s", rec.Body.String())
 	}
 
 	// 他人の投稿は削除できない
-	bob.mustStatus(bob.do("DELETE", "/api/v1/posts/"+itoa(post.ID), "", true), 403)
-	alice.mustStatus(alice.do("DELETE", "/api/v1/posts/"+itoa(post.ID), "", true), 204)
-	alice.mustStatus(alice.do("GET", "/api/v1/posts/"+itoa(post.ID), "", false), 404)
+	bob.mustStatus(bob.do(request{method: "DELETE", path: "/api/v1/posts/" + itoa(post.ID)}), 403)
+	alice.mustStatus(alice.do(request{method: "DELETE", path: "/api/v1/posts/" + itoa(post.ID)}), 204)
+	alice.mustStatus(alice.do(request{method: "GET", path: "/api/v1/posts/" + itoa(post.ID)}), 404)
 
 	// ログアウト後は認証が必要なAPIが 401 になる
-	alice.mustStatus(alice.do("POST", "/api/v1/auth/logout", "", true), 204)
-	alice.mustStatus(alice.do("GET", "/api/v1/timeline/home", "", false), 401)
+	alice.mustStatus(alice.do(request{method: "POST", path: "/api/v1/auth/logout"}), 204)
+	alice.mustStatus(alice.do(request{method: "GET", path: "/api/v1/timeline/home"}), 401)
 }
 
+// TestCSRFHeaderRequired はヘッダー無しの拒否を確認する。
+// 引数: t (*testing.T) テストの実行状態
+// 戻り値: なし
 func TestCSRFHeaderRequired(t *testing.T) {
 	c := &client{t: t, srv: newServer()}
-	c.mustStatus(c.do("POST", "/api/v1/auth/register",
-		`{"handle":"alice","displayName":"a","email":"a@example.com","password":"password123"}`, false), 403)
+	c.mustStatus(c.do(request{method: "POST", path: "/api/v1/auth/register", withoutCSRF: true,
+		body: `{"handle":"alice","displayName":"a","email":"a@example.com","password":"password123"}`}), 403)
 }
 
+// TestAuthRequired は未ログインの拒否を確認する。
+// 引数: t (*testing.T) テストの実行状態
+// 戻り値: なし
 func TestAuthRequired(t *testing.T) {
 	c := &client{t: t, srv: newServer()}
-	c.mustStatus(c.do("POST", "/api/v1/posts", `{"body":"x"}`, true), 401)
-	c.mustStatus(c.do("GET", "/api/v1/timeline/home", "", false), 401)
+	c.mustStatus(c.do(request{method: "POST", path: "/api/v1/posts", body: `{"body":"x"}`}), 401)
+	c.mustStatus(c.do(request{method: "GET", path: "/api/v1/timeline/home"}), 401)
 }
 
+// TestValidationErrorShape は入力エラーの形式を確認する。
+// 引数: t (*testing.T) テストの実行状態
+// 戻り値: なし
 func TestValidationErrorShape(t *testing.T) {
 	c := &client{t: t, srv: newServer()}
-	rec := c.do("POST", "/api/v1/auth/register",
-		`{"handle":"a","displayName":"a","email":"a@example.com","password":"password123"}`, true)
+	rec := c.do(request{method: "POST", path: "/api/v1/auth/register",
+		body: `{"handle":"a","displayName":"a","email":"a@example.com","password":"password123"}`})
 	c.mustStatus(rec, 400)
 	// 仕様（pattern）に反する入力は ogen が検証して弾く
 	if !strings.Contains(rec.Body.String(), `"code":"validation_error"`) {
@@ -151,36 +182,45 @@ func TestValidationErrorShape(t *testing.T) {
 	// 140文字は仕様を満たすので、空白のみの本文で確認する
 	alice := &client{t: t, srv: c.srv}
 	alice.signup("alice")
-	rec = alice.do("POST", "/api/v1/posts", `{"body":"   "}`, true)
+	rec = alice.do(request{method: "POST", path: "/api/v1/posts", body: `{"body":"   "}`})
 	alice.mustStatus(rec, 400)
 	if !strings.Contains(rec.Body.String(), `"code":"validation_error"`) || !strings.Contains(rec.Body.String(), `"field":"body"`) {
 		t.Errorf("body = %s", rec.Body.String())
 	}
 	// 未知のフィールドは拒否
-	c.mustStatus(c.do("POST", "/api/v1/auth/login", `{"email":"a@example.com","password":"x","admin":true}`, true), 400)
+	c.mustStatus(c.do(request{method: "POST", path: "/api/v1/auth/login", body: `{"email":"a@example.com","password":"x","admin":true}`}), 400)
 }
 
+// TestLoginFailureIsGeneric はログイン失敗が区別されないことを確認する。
+// 引数: t (*testing.T) テストの実行状態
+// 戻り値: なし
 func TestLoginFailureIsGeneric(t *testing.T) {
 	srv := newServer()
 	c := &client{t: t, srv: srv}
 	c.signup("alice")
 	other := &client{t: t, srv: srv}
-	c.mustStatus(other.do("POST", "/api/v1/auth/login", `{"email":"alice@example.com","password":"wrong-password"}`, true), 401)
-	c.mustStatus(other.do("POST", "/api/v1/auth/login", `{"email":"nobody@example.com","password":"password123"}`, true), 401)
+	c.mustStatus(other.do(request{method: "POST", path: "/api/v1/auth/login", body: `{"email":"alice@example.com","password":"wrong-password"}`}), 401)
+	c.mustStatus(other.do(request{method: "POST", path: "/api/v1/auth/login", body: `{"email":"nobody@example.com","password":"password123"}`}), 401)
 }
 
+// TestSessionCookieAttributes は Cookie の属性を確認する。
+// 引数: t (*testing.T) テストの実行状態
+// 戻り値: なし
 func TestSessionCookieAttributes(t *testing.T) {
 	srv := newServer()
 	c := &client{t: t, srv: srv}
-	c.mustStatus(c.do("POST", "/api/v1/auth/register",
-		`{"handle":"alice","displayName":"a","email":"a@example.com","password":"password123"}`, true), 201)
-	rec := c.do("POST", "/api/v1/auth/login", `{"email":"a@example.com","password":"password123"}`, true)
+	c.mustStatus(c.do(request{method: "POST", path: "/api/v1/auth/register",
+		body: `{"handle":"alice","displayName":"a","email":"a@example.com","password":"password123"}`}), 201)
+	rec := c.do(request{method: "POST", path: "/api/v1/auth/login", body: `{"email":"a@example.com","password":"password123"}`})
 	ck := rec.Result().Cookies()[0]
 	if !ck.HttpOnly || ck.SameSite != http.SameSiteLaxMode {
 		t.Errorf("cookie = %+v", ck)
 	}
 }
 
+// itoa は整数を文字列にする。
+// 引数: n (int64) 値
+// 戻り値: (string) 10進表記
 func itoa(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)

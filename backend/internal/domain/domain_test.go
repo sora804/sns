@@ -6,6 +6,9 @@ import (
 	"testing"
 )
 
+// TestNewPost は本文の検証を確認する。
+// 引数: t (*testing.T) テストの実行状態
+// 戻り値: なし
 func TestNewPost(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -31,6 +34,9 @@ func TestNewPost(t *testing.T) {
 	}
 }
 
+// TestNewUser は登録内容の検証を確認する。
+// 引数: t (*testing.T) テストの実行状態
+// 戻り値: なし
 func TestNewUser(t *testing.T) {
 	tests := []struct {
 		name                  string
@@ -47,7 +53,7 @@ func TestNewUser(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := NewUser(tt.handle, tt.display, tt.mail, "hash")
+			_, err := NewUser(NewUserInput{Handle: tt.handle, DisplayName: tt.display, Email: tt.mail, PasswordHash: "hash"})
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr = %v", err, tt.wantErr)
 			}
@@ -55,8 +61,11 @@ func TestNewUser(t *testing.T) {
 	}
 }
 
+// TestNewUserLowercasesEmail はメールの小文字化を確認する。
+// 引数: t (*testing.T) テストの実行状態
+// 戻り値: なし
 func TestNewUserLowercasesEmail(t *testing.T) {
-	u, err := NewUser("taro", "太郎", "Taro@Example.com", "hash")
+	u, err := NewUser(NewUserInput{Handle: "taro", DisplayName: "太郎", Email: "Taro@Example.com", PasswordHash: "hash"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +74,9 @@ func TestNewUserLowercasesEmail(t *testing.T) {
 	}
 }
 
+// TestValidatePassword はパスワード長の検証を確認する。
+// 引数: t (*testing.T) テストの実行状態
+// 戻り値: なし
 func TestValidatePassword(t *testing.T) {
 	if ValidatePassword("short") == nil {
 		t.Error("短いパスワードが通った")
