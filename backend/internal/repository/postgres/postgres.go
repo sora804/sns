@@ -24,6 +24,7 @@ type Repos struct {
 // 引数: pool (*pgxpool.Pool) 接続プール
 // 戻り値: (*Repos) リポジトリ一式
 func New(pool *pgxpool.Pool) *Repos {
+	// 接続プールを共有するリポジトリ一式
 	return &Repos{
 		Users:    &UserRepo{pool},
 		Sessions: &SessionRepo{pool},
@@ -37,6 +38,7 @@ func New(pool *pgxpool.Pool) *Repos {
 // 引数: err (error) pgx のエラー
 // 戻り値: (error) 業務エラー。該当しなければそのまま
 func convertError(err error) error {
+	// PostgreSQL のエラーコード
 	const uniqueViolationCode = "23505"
 
 	// 該当行なし

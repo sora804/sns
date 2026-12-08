@@ -26,6 +26,7 @@ func storeSession(ctx context.Context, current session) context.Context {
 // 引数: ctx (context.Context) リクエストの context
 // 戻り値: (session) ログイン状態, (bool) ログイン中なら true
 func findSession(ctx context.Context) (session, bool) {
+	// context からの取り出し
 	current, ok := ctx.Value(sessionKey{}).(session)
 	return current, ok
 }
@@ -34,6 +35,7 @@ func findSession(ctx context.Context) (session, bool) {
 // 引数: ctx (context.Context) リクエストの context
 // 戻り値: (int64) ユーザーID。未ログインなら 0
 func getViewerID(ctx context.Context) int64 {
+	// ログイン中ならその ID、未ログインは 0
 	if current, ok := findSession(ctx); ok {
 		return current.user.ID
 	}

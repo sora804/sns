@@ -15,6 +15,7 @@ import (
 type Deps struct {
 	Auth         *usecase.AuthUsecase
 	Posts        *usecase.PostUsecase
+	Timelines    *usecase.TimelineUsecase
 	Profiles     *usecase.ProfileUsecase
 	Follows      *usecase.FollowUsecase
 	Likes        *usecase.LikeUsecase
@@ -26,6 +27,8 @@ type API struct {
 	*AuthHandler
 	*UserHandler
 	*PostHandler
+	*LikeHandler
+	*TimelineHandler
 	*ErrorResponder
 }
 
@@ -38,11 +41,14 @@ var (
 // 引数: deps (Deps) ユースケースと設定
 // 戻り値: (*API) 組み立てた handler
 func newAPI(deps Deps) *API {
+	// 担当ごとのハンドラーを組み立て
 	return &API{
-		AuthHandler:    &AuthHandler{auth: deps.Auth, cookieSecure: deps.CookieSecure},
-		UserHandler:    &UserHandler{profiles: deps.Profiles, follows: deps.Follows},
-		PostHandler:    &PostHandler{posts: deps.Posts, likes: deps.Likes},
-		ErrorResponder: &ErrorResponder{},
+		AuthHandler:     &AuthHandler{auth: deps.Auth, cookieSecure: deps.CookieSecure},
+		UserHandler:     &UserHandler{profiles: deps.Profiles, follows: deps.Follows},
+		PostHandler:     &PostHandler{posts: deps.Posts},
+		LikeHandler:     &LikeHandler{likes: deps.Likes},
+		TimelineHandler: &TimelineHandler{timelines: deps.Timelines},
+		ErrorResponder:  &ErrorResponder{},
 	}
 }
 
@@ -50,6 +56,7 @@ func newAPI(deps Deps) *API {
 // 引数: deps (Deps) ユースケースと設定
 // 戻り値: (http.Handler) サーバーに渡す処理, (error) 生成コードの初期化失敗
 func NewRouter(deps Deps) (http.Handler, error) {
+	// API の共通パス
 	const apiPrefix = "/api/v1"
 
 	// API サーバーの作成
@@ -71,6 +78,7 @@ func NewRouter(deps Deps) (http.Handler, error) {
 // 引数: api (*API) handler, prefix (string) パスの接頭辞
 // 戻り値: (http.Handler) API サーバー, (error) 初期化の失敗
 func newAPIServer(api *API, prefix string) (http.Handler, error) {
+	// 404 と 405 も API 共通のエラー形式で返す設定
 	return gen.NewServer(api, api,
 		gen.WithPathPrefix(prefix),
 		gen.WithErrorHandler(api.handleError),

@@ -15,6 +15,7 @@ type PostRepo struct{ store *Store }
 // 引数: _ (context.Context) 未使用, post (*domain.Post) 保存対象
 // 戻り値: (error) 常に nil
 func (r *PostRepo) Create(_ context.Context, post *domain.Post) error {
+	// 排他制御
 	r.store.mu.Lock()
 	defer r.store.mu.Unlock()
 
@@ -49,6 +50,7 @@ func (s *Store) buildPostView(post *domain.Post, viewerID int64) domain.PostView
 // 引数: postID (int64) 投稿
 // 戻り値: (int) いいね数
 func (s *Store) countLikes(postID int64) int {
+	// 対象の投稿へのいいねを数える
 	count := 0
 	for key := range s.likes {
 		if key.postID == postID {
@@ -69,6 +71,7 @@ func (s *Store) isVisible(id int64) bool {
 // 引数: _ (context.Context) 未使用, id (int64) 投稿ID, viewerID (int64) 閲覧者
 // 戻り値: (*domain.PostView) 投稿, (error) 無ければ ErrNotFound
 func (r *PostRepo) Get(_ context.Context, id, viewerID int64) (*domain.PostView, error) {
+	// 排他制御
 	r.store.mu.Lock()
 	defer r.store.mu.Unlock()
 
@@ -86,6 +89,7 @@ func (r *PostRepo) Get(_ context.Context, id, viewerID int64) (*domain.PostView,
 // 引数: _ (context.Context) 未使用, id (int64) 投稿ID
 // 戻り値: (error) 対象が無ければ ErrNotFound
 func (r *PostRepo) Delete(_ context.Context, id int64) error {
+	// 排他制御
 	r.store.mu.Lock()
 	defer r.store.mu.Unlock()
 
@@ -103,6 +107,7 @@ func (r *PostRepo) Delete(_ context.Context, id int64) error {
 // 引数: query (domain.PostQuery) 取得条件, include (func(*domain.Post) bool) 対象の判定
 // 戻り値: ([]domain.PostView) 投稿一覧
 func (r *PostRepo) listViews(query domain.PostQuery, include func(*domain.Post) bool) []domain.PostView {
+	// 排他制御
 	r.store.mu.Lock()
 	defer r.store.mu.Unlock()
 
@@ -131,6 +136,7 @@ func (r *PostRepo) listViews(query domain.PostQuery, include func(*domain.Post) 
 // 引数: _ (context.Context) 未使用, query (domain.PostQuery) 取得条件
 // 戻り値: ([]domain.PostView) 投稿一覧, (error) 常に nil
 func (r *PostRepo) ListHome(_ context.Context, query domain.PostQuery) ([]domain.PostView, error) {
+	// 本人とフォロー中の投稿に絞る
 	return r.listViews(query, func(post *domain.Post) bool {
 		return post.UserID == query.ViewerID || r.store.follows[followKey{query.ViewerID, post.UserID}]
 	}), nil

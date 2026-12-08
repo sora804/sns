@@ -7,6 +7,7 @@ import { useToggleFollow } from '../api/userHooks'
  * @returns JSX.Element
  */
 export default function FollowButton({ profile }: { profile: Profile }) {
+  // 切り替え処理の準備
   const toggleFollow = useToggleFollow()
 
   // フォロー状態に応じた見た目

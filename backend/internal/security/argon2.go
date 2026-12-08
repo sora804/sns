@@ -23,6 +23,7 @@ type Argon2Params struct {
 // 引数: なし
 // 戻り値: (Argon2Params) 本番用の設定
 func NewDefaultParams() Argon2Params {
+	// 計算量と長さの既定値
 	const (
 		memoryKiB   = 19 * 1024
 		iterations  = 2
@@ -30,6 +31,8 @@ func NewDefaultParams() Argon2Params {
 		keyBytes    = 32
 		saltBytes   = 16
 	)
+
+	// 設定の組み立て
 	return Argon2Params{Memory: memoryKiB, Time: iterations, Threads: parallelism, KeyLen: keyBytes, SaltLen: saltBytes}
 }
 
@@ -88,6 +91,7 @@ type hashedPassword struct {
 // 引数: なし
 // 戻り値: (string) "argon2id$m$t$p$salt$hash"
 func (p hashedPassword) encode() string {
+	// 設定、ソルト、鍵を1つの文字列にまとめる
 	encoding := base64.RawStdEncoding
 	return fmt.Sprintf("argon2id$%d$%d$%d$%s$%s", p.params.Memory, p.params.Time, p.params.Threads,
 		encoding.EncodeToString(p.salt), encoding.EncodeToString(p.key))
@@ -97,6 +101,7 @@ func (p hashedPassword) encode() string {
 // 引数: hash (string) 保存済みの文字列
 // 戻り値: (hashedPassword) 分解結果, (bool) 形式が正しければ true
 func parseHashedPassword(hash string) (hashedPassword, bool) {
+	// 形式の定義
 	const (
 		algorithmName = "argon2id"
 		partCount     = 6

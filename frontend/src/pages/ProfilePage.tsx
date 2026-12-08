@@ -11,6 +11,7 @@ import NotFoundPage from './NotFoundPage'
  * @returns JSX.Element
  */
 export default function ProfilePage() {
+  // URL のユーザーのプロフィールと投稿を取得
   const { handle = '' } = useParams()
   const profile = useFetchProfile(handle)
   const posts = useFetchUserPosts(handle)

@@ -22,6 +22,7 @@ func convertUser(user *domain.User) gen.User {
 // 引数: profile (*domain.UserProfile) プロフィール
 // 戻り値: (*gen.Profile) 応答
 func convertProfile(profile *domain.UserProfile) *gen.Profile {
+	// 応答の型へ詰め替え
 	return &gen.Profile{
 		Handle: profile.Handle, DisplayName: profile.DisplayName, Bio: profile.Bio, CreatedAt: profile.CreatedAt,
 		FollowerCount: profile.FollowerCount, FollowingCount: profile.FollowingCount,
@@ -33,6 +34,7 @@ func convertProfile(profile *domain.UserProfile) *gen.Profile {
 // 引数: view (domain.PostView) 投稿
 // 戻り値: (gen.Post) 応答
 func convertPost(view domain.PostView) gen.Post {
+	// 応答の型へ詰め替え
 	return gen.Post{ID: view.ID, Body: view.Body, CreatedAt: view.CreatedAt, AuthorHandle: view.AuthorHandle,
 		AuthorDisplayName: view.AuthorDisplayName, LikeCount: view.LikeCount, LikedByMe: view.LikedByMe}
 }
@@ -56,9 +58,12 @@ func convertPage(page *usecase.Page) *gen.PostPage {
 // 引数: cursor (int64) 次の位置。0 は続きなし
 // 戻り値: (gen.NilString) 文字列か null
 func convertCursor(cursor int64) gen.NilString {
+	// 0 は続きなしなので null
 	if cursor == 0 {
 		return gen.NilString{Null: true}
 	}
+
+	// 文字列に変換
 	return gen.NewNilString(strconv.FormatInt(cursor, cursorBase))
 }
 
@@ -66,6 +71,7 @@ func convertCursor(cursor int64) gen.NilString {
 // 引数: cursor (gen.OptString) クエリの値
 // 戻り値: (int64) 位置。省略は 0（先頭から）, (error) 数値でないか負なら *ValidationError
 func parseCursor(cursor gen.OptString) (int64, error) {
+	// 数値変換の設定
 	const int64Bits = 64
 
 	// 省略の扱い

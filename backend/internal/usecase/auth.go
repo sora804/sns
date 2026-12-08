@@ -153,6 +153,7 @@ func (a *AuthUsecase) Authenticate(ctx context.Context, token string) (*domain.U
 // 引数: err (error) リポジトリのエラー
 // 戻り値: (error) ErrNotFound なら ErrUnauthorized、それ以外はそのまま
 func convertNotFoundToUnauthorized(err error) error {
+	// 対象の有無を知らせないため未認証に置き換える
 	if errors.Is(err, domain.ErrNotFound) {
 		return domain.ErrUnauthorized
 	}
@@ -163,6 +164,7 @@ func convertNotFoundToUnauthorized(err error) error {
 // 引数: なし
 // 戻り値: (string) URL で使える文字列, (error) 乱数生成の失敗
 func generateToken() (string, error) {
+	// トークンの長さ
 	const tokenBytes = 32
 
 	// 乱数の生成
@@ -180,6 +182,7 @@ func generateToken() (string, error) {
 // 引数: token (string) トークン
 // 戻り値: (string) SHA-256 の16進文字列
 func hashToken(token string) string {
+	// SHA-256 の16進表現にする
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }

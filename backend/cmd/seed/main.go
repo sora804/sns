@@ -40,6 +40,7 @@ type seedData struct {
 // 引数: なし
 // 戻り値: (seedData) テストデータ
 func newSeedData() seedData {
+	// ユーザー、投稿、フォローの定義
 	return seedData{
 		users: []seedUser{{"alice", "アリス"}, {"bob", "ボブ"}, {"carol", "キャロル"}},
 		posts: []seedPost{
@@ -63,21 +64,24 @@ type seedStores struct {
 
 // seeder はテストデータを投入する。
 type seeder struct {
-	users   domain.UserRepository
-	auth    *usecase.AuthUsecase
-	posts   *usecase.PostUsecase
-	follows *usecase.FollowUsecase
+	users     domain.UserRepository
+	auth      *usecase.AuthUsecase
+	posts     *usecase.PostUsecase
+	timelines *usecase.TimelineUsecase
+	follows   *usecase.FollowUsecase
 }
 
 // newSeeder は投入担当を作る。
 // 引数: stores (seedStores) 保存先, hasher (domain.PasswordHasher) ハッシュ化担当
 // 戻り値: (*seeder) 投入担当
 func newSeeder(stores seedStores, hasher domain.PasswordHasher) *seeder {
+	// 保存先から各ユースケースを組み立てる
 	return &seeder{
-		users:   stores.users,
-		auth:    usecase.NewAuthUsecase(stores.users, stores.sessions, hasher),
-		posts:   usecase.NewPostUsecase(stores.posts, stores.users),
-		follows: usecase.NewFollowUsecase(stores.users, stores.follows),
+		users:     stores.users,
+		auth:      usecase.NewAuthUsecase(stores.users, stores.sessions, hasher),
+		posts:     usecase.NewPostUsecase(stores.posts),
+		timelines: usecase.NewTimelineUsecase(stores.posts, stores.users),
+		follows:   usecase.NewFollowUsecase(stores.users, stores.follows),
 	}
 }
 
@@ -85,6 +89,7 @@ func newSeeder(stores seedStores, hasher domain.PasswordHasher) *seeder {
 // 引数: なし
 // 戻り値: なし
 func main() {
+	// 実行と失敗時の終了
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "エラー:", err)
 		os.Exit(1)
@@ -166,7 +171,10 @@ func (s *seeder) seed(ctx context.Context, data seedData) error {
 // 引数: ctx (context.Context) 中断と期限, users ([]seedUser) 対象
 // 戻り値: (map[string]int64) ハンドルごとの ID, (error) 登録か検索の失敗
 func (s *seeder) seedUsers(ctx context.Context, users []seedUser) (map[string]int64, error) {
+	// ID の記録先を用意
 	userIDs := map[string]int64{}
+
+	// ユーザーを順に用意して ID を記録
 	for _, user := range users {
 		id, err := s.ensureUser(ctx, user)
 		if err != nil {
@@ -244,10 +252,11 @@ func (s *seeder) seedPosts(ctx context.Context, posts []seedPost, userIDs map[st
 // 引数: ctx (context.Context) 中断と期限, userIDs (map[string]int64) ハンドルごとの ID
 // 戻り値: (map[string]bool) 投稿が無ければ true, (error) 取得の失敗
 func (s *seeder) findUsersWithoutPosts(ctx context.Context, userIDs map[string]int64) (map[string]bool, error) {
+	// ユーザーごとに投稿の有無を調べる
 	withoutPosts := map[string]bool{}
 	for handle := range userIDs {
 		// 有無の確認だけなので1件取得
-		page, err := s.posts.ListByUser(ctx, handle, usecase.ListInput{Limit: 1})
+		page, err := s.timelines.ListByUser(ctx, handle, usecase.ListInput{Limit: 1})
 		if err != nil {
 			return nil, err
 		}
@@ -260,6 +269,7 @@ func (s *seeder) findUsersWithoutPosts(ctx context.Context, userIDs map[string]i
 // 引数: ctx (context.Context) 中断と期限, follows ([]seedFollow) 関係, userIDs (map[string]int64) ハンドルごとの ID
 // 戻り値: (error) フォローの失敗
 func (s *seeder) seedFollows(ctx context.Context, follows []seedFollow, userIDs map[string]int64) error {
+	// 関係を順に作成
 	for _, follow := range follows {
 		if err := s.follows.Follow(ctx, userIDs[follow.follower], follow.followee); err != nil {
 			return err

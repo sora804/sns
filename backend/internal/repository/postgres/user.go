@@ -29,6 +29,7 @@ func listUserFields(user *domain.User) []any {
 // 引数: ctx (context.Context) 中断と期限, user (*domain.User) 保存対象
 // 戻り値: (error) 重複は ErrConflict
 func (r *UserRepo) Create(ctx context.Context, user *domain.User) error {
+	// 挿入して採番値を受け取る
 	err := r.db.QueryRow(ctx,
 		`INSERT INTO users (handle, display_name, email, password_hash) VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
 		user.Handle, user.DisplayName, user.Email, user.PasswordHash).Scan(&user.ID, &user.CreatedAt)

@@ -8,6 +8,7 @@ import { ErrorMessage } from './StatusMessages'
  * @returns JSX.Element
  */
 export default function PostForm() {
+  // 入力欄の高さ、本文の状態、投稿処理の準備
   const TEXTAREA_ROW_COUNT = 3
   const [body, setBody] = useState('')
   const createPost = useCreatePost()

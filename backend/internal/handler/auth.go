@@ -61,6 +61,7 @@ func (h *AuthHandler) Register(ctx context.Context, req *gen.RegisterRequest) (*
 // 引数: token (string) Cookie の値, maxAge (int) 有効秒数。負なら削除
 // 戻り値: (string) ヘッダー値
 func (h *AuthHandler) buildSessionCookie(token string, maxAge int) string {
+	// スクリプトからの読み取りと他サイトからの送信を制限して組み立て
 	return (&http.Cookie{
 		Name:     middleware.SessionCookie,
 		Value:    token,

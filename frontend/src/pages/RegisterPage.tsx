@@ -12,6 +12,7 @@ import SubmitButton from '../components/SubmitButton'
  * @returns JSX.Element
  */
 export default function RegisterPage() {
+  // ログイン状態の取得
   const { data: currentUser } = useFetchCurrentUser()
 
   // ログイン済みならホームへ
@@ -38,6 +39,7 @@ function RegisterForm() {
   const PASSWORD_MIN_LENGTH = 8
   const PASSWORD_MAX_LENGTH = 128
 
+  // 登録処理と入力値の準備
   const registerAndLogIn = useRegisterAndLogIn()
   const [form, setForm] = useState({ handle: '', displayName: '', email: '', password: '' })
 

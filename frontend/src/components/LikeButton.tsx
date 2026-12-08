@@ -8,6 +8,7 @@ import { useToggleLike } from '../api/postHooks'
  * @returns JSX.Element
  */
 export default function LikeButton({ post }: { post: Post }) {
+  // ログイン状態と切り替え処理の準備
   const { data: currentUser } = useFetchCurrentUser()
   const toggleLike = useToggleLike()
 

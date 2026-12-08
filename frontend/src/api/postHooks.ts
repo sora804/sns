@@ -42,7 +42,9 @@ export function useDeletePost() {
  * @returns UseMutationResult mutate には { postId: number, isLiked: boolean（現在の状態） } を渡す
  */
 export function useToggleLike() {
+  // 現在の状態に応じて付け外しする更新処理
   return useRefreshingMutation(async ({ postId, isLiked }: { postId: number; isLiked: boolean }) => {
+    // 対象の投稿を指定
     const requestOptions = { params: { path: { id: postId } } }
 
     // いいね済みなら取り消す

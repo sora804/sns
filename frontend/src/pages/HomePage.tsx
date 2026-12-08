@@ -10,6 +10,7 @@ import Timeline from '../components/Timeline'
  * @returns JSX.Element
  */
 export default function HomePage() {
+  // ログイン状態とタイムラインの取得
   const { data: currentUser, isPending } = useFetchCurrentUser()
   // 初回表示を速くするため、ユーザー確認の完了を待たずに取得を始める
   const timeline = useFetchHomeTimeline()

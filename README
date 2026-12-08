@@ -1,19 +1,179 @@
-待ち合わせで位置情報送れる、
-　送るときはマップ機能なし
-　ボタンでリンクコピー
-　位置情報にコメント機能
-　オープンソースで1時間以内に物理削除
+# SNS
 
-リアルタイム位置情報更新
-現在地と経路
-　[収益]
-　広告かなー
+An X (formerly Twitter)-style social network for short text posts, built with a Go API, a React single-page app, and PostgreSQL.
 
-マップはwebサイトでやるか？Googleマップのリンクを踏むか
+The API is defined first in [OpenAPI](api/openapi.yml), and both the server code and the client types are generated from that definition.
 
+## Status
 
-av動画ランキングサイト
-キャバ嬢ランキングサイト
-メンエスランキングサイト
+Part of phase 1 is implemented.
 
-エンジニア向けのSNS
+**Implemented**
+
+- Sign up, log in, log out
+- Create, view, and delete posts (up to 140 characters)
+- Home timeline (your posts and posts from users you follow, newest first)
+- Follow and unfollow
+- Like and unlike
+- User profiles
+
+**Not yet implemented** (examples)
+
+- Replies, reposts, and image attachments
+- Notifications and search
+- Profile editing, password reset, and account deletion
+- Reporting, moderation, block/mute, and bookmarks
+- Rate limiting
+
+See the [requirements](documents/requirements.md) (Japanese) for the full plan.
+
+## Tech stack
+
+| Area | Technology |
+|------|------------|
+| Backend | Go, [ogen](https://github.com/ogen-go/ogen), pgx |
+| Frontend | React, TypeScript, Vite, TanStack Query, React Router, Tailwind CSS |
+| Database | PostgreSQL |
+| API | OpenAPI 3.0, openapi-typescript, openapi-fetch |
+| Testing | Go `testing`, Vitest, Testing Library |
+| CI/CD | GitHub Actions, Spectral |
+
+## Architecture
+
+The backend uses a layered architecture with dependency inversion:
+
+```
+handler -> usecase -> domain <- repository
+```
+
+| Layer | Responsibility |
+|-------|----------------|
+| `handler` | HTTP input and output |
+| `usecase` | Application logic and authorization |
+| `domain` | Entities, business rules, and repository interfaces |
+| `repository` | Data access (PostgreSQL and in-memory implementations) |
+
+## Project structure
+
+```
+.
+├── api/                 OpenAPI definition
+├── backend/
+│   ├── cmd/server/      API server
+│   ├── cmd/seed/        Test data for local development
+│   ├── internal/        Application code (internal/gen is generated)
+│   └── migrations/      SQL migrations
+├── frontend/            React app
+├── documents/           Design documents (Japanese)
+└── docker-compose.yml   PostgreSQL for local development
+```
+
+## Getting started
+
+### Prerequisites
+
+- Go (the version in `backend/go.mod` or later)
+- Node.js 22 or later
+- Docker, or a local PostgreSQL installation
+
+### 1. Start the database
+
+```bash
+docker compose up -d db
+```
+
+### 2. Start the backend
+
+```bash
+cd backend
+DATABASE_URL="postgres://sns:sns@localhost:5432/sns?sslmode=disable" COOKIE_SECURE=false go run ./cmd/server
+```
+
+In PowerShell:
+
+```powershell
+cd backend
+$env:DATABASE_URL = "postgres://sns:sns@localhost:5432/sns?sslmode=disable"
+$env:COOKIE_SECURE = "false"
+go run ./cmd/server
+```
+
+Migrations are applied automatically on startup.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DATABASE_URL` | (required) | PostgreSQL connection string |
+| `PORT` | `8080` | Port the API listens on |
+| `COOKIE_SECURE` | `true` | Adds `Secure` to the session cookie. Set to `false` only for local HTTP. |
+
+### 3. Start the frontend
+
+In another terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. Requests to `/api` are proxied to the backend.
+
+### 4. Add test data (optional)
+
+With the same `DATABASE_URL` as in step 2:
+
+```bash
+cd backend
+go run ./cmd/seed
+```
+
+This creates test users, posts, and follows. It refuses to run against a non-local database.
+
+To run without Docker, see the [local setup guide](documents/localCheck.md) (Japanese).
+
+## API
+
+The base path is `/api/v1`. See [api/openapi.yml](api/openapi.yml) for all endpoints.
+
+- Authentication uses a session cookie.
+- Requests other than `GET`, `HEAD`, and `OPTIONS` require an `X-Requested-With` header (CSRF protection).
+- Lists use cursor-based pagination.
+
+## Security
+
+- Passwords are hashed with argon2id.
+- Only a hash of each session token is stored in the database.
+
+## Development
+
+### Code generation
+
+After editing `api/openapi.yml`, regenerate the code and commit the results. Do not edit generated files by hand.
+
+```bash
+(cd backend && go generate ./...)
+(cd frontend && npm run gen:api)
+```
+
+### Tests
+
+```bash
+(cd backend && go test ./...)
+(cd frontend && npm test && npm run build)
+```
+
+Database integration tests run only when `TEST_DATABASE_URL` is set. **They empty the tables, so use a separate test database.**
+
+### CI/CD
+
+A push to `develop` runs OpenAPI linting, backend checks, and frontend checks. If all of them pass, `main` is fast-forwarded to `develop`.
+
+## Documentation
+
+These documents are written in Japanese.
+
+- [Requirements](documents/requirements.md)
+- [Architecture](documents/アーキテクチャ.md)
+- [Local setup guide](documents/localCheck.md)
+- [Backend notes](backend/README.md)
+- [Frontend notes](frontend/README.md)

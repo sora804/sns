@@ -20,7 +20,9 @@ export function useFetchProfile(handle: string) {
  * @returns UseMutationResult mutate には { handle: string, isFollowing: boolean（現在の状態） } を渡す
  */
 export function useToggleFollow() {
+  // 現在の状態に応じて付け外しする更新処理
   return useRefreshingMutation(async ({ handle, isFollowing }: { handle: string; isFollowing: boolean }) => {
+    // 対象のユーザーを指定
     const requestOptions = { params: { path: { handle } } }
 
     // フォロー中なら解除する

@@ -40,18 +40,23 @@ export const guestReply: StubReply = { status: 401, body: { code: 'unauthorized'
  * @returns Mock 呼び出し記録（引数は "METHOD path", options）
  */
 export function stubApi(replies: Record<string, ReplyDefinition>) {
+  // 応答の判定に使う状態コード
   const SUCCESS_STATUS = 200
   const NOT_FOUND_STATUS = 404
   const FIRST_ERROR_STATUS = 400
 
   // 呼び出しを記録しつつ、定義した応答を openapi-fetch の形式で返す
   const requestLog = vi.fn((requestKey: string, options?: RequestOptions): StubReply => {
+    // 定義が無ければ 404、関数なら引数から応答を作る
     const reply = replies[requestKey] ?? { status: NOT_FOUND_STATUS, body: { message: '見つかりません' } }
     return typeof reply === 'function' ? reply(options) : reply
   })
+
+  // 全 HTTP メソッドを差し替える
   const methods: HttpMethod[] = ['GET', 'POST', 'PUT', 'DELETE']
   for (const method of methods) {
     vi.spyOn(apiClient, method).mockImplementation((async (path: string, options?: RequestOptions) => {
+      // 記録しつつ成功と失敗の形式に分ける
       const { status = SUCCESS_STATUS, body } = requestLog(`${method} ${path}`, options)
       const response = new Response(null, { status })
       return status < FIRST_ERROR_STATUS ? { data: body, response } : { error: body, response }

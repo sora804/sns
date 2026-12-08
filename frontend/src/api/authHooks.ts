@@ -11,6 +11,7 @@ export type Registration = Credentials & Pick<components['schemas']['User'], 'ha
  * @returns UseQueryResult<User | null> 未ログインなら data は null
  */
 export function useFetchCurrentUser() {
+  // 未ログインの判定値とキャッシュ期間
   const UNAUTHORIZED_STATUS = 401
   const CACHE_DURATION_MILLISECONDS = 60_000
 
@@ -18,6 +19,7 @@ export function useFetchCurrentUser() {
   return useQuery({
     queryKey: ['me'],
     queryFn: async () => {
+      // 未ログインは null、それ以外は応答を展開
       const result = await apiClient.GET('/auth/me')
       if (result.response.status === UNAUTHORIZED_STATUS) return null
       return unwrapResponse(result)
@@ -54,6 +56,7 @@ export function useRegisterUser() {
  * @returns UseMutationResult mutate に引数は不要
  */
 export function useLogOutUser() {
+  // キャッシュ操作の準備
   const queryClient = useQueryClient()
 
   // 前のユーザーのデータが残らないよう、キャッシュを破棄する

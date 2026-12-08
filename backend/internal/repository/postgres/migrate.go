@@ -44,6 +44,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, files fs.FS) error {
 // 引数: ctx (context.Context) 中断と期限
 // 戻り値: (error) 作成の失敗
 func (m migrator) createHistoryTable(ctx context.Context) error {
+	// 未作成の場合だけ作る
 	_, err := m.pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY)`)
 	return err
 }
@@ -81,6 +82,7 @@ func (m migrator) applyIfPending(ctx context.Context, name string) error {
 // 引数: ctx (context.Context) 中断と期限, name (string) ファイル名
 // 戻り値: (bool) 適用済みなら true, (error) 問い合わせの失敗
 func (m migrator) isApplied(ctx context.Context, name string) (bool, error) {
+	// 履歴の有無を照会
 	var applied bool
 	err := m.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)`, name).Scan(&applied)
 	return applied, err

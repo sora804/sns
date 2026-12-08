@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
  * @returns UseMutationResult 更新の実行と状態
  */
 export function useRefreshingMutation<Variables, Data>(sendRequest: (variables: Variables) => Promise<Data>) {
+  // キャッシュ操作の準備
   const queryClient = useQueryClient()
 
   // 成功したら全クエリを無効化して再取得させる

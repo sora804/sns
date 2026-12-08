@@ -15,6 +15,7 @@ type PostRepo struct{ db *pgxpool.Pool }
 // 引数: なし
 // 戻り値: (string) 条件を追記できる SQL
 func buildPostViewSelect() string {
+	// $1 は閲覧者の ID。削除済みは除く
 	return `
 	SELECT p.id, p.user_id, p.body, p.created_at, u.handle, u.display_name,
 	  (SELECT count(*) FROM likes l WHERE l.post_id = p.id),
@@ -27,6 +28,7 @@ func buildPostViewSelect() string {
 // 引数: row (pgx.Row) 結果の1行, view (*domain.PostView) 書き込み先
 // 戻り値: (error) 読み取りの失敗
 func scanPostView(row pgx.Row, view *domain.PostView) error {
+	// SELECT の列順に読み込む
 	return row.Scan(&view.ID, &view.UserID, &view.Body, &view.CreatedAt,
 		&view.AuthorHandle, &view.AuthorDisplayName, &view.LikeCount, &view.LikedByMe)
 }
@@ -35,6 +37,7 @@ func scanPostView(row pgx.Row, view *domain.PostView) error {
 // 引数: ctx (context.Context) 中断と期限, post (*domain.Post) 保存対象
 // 戻り値: (error) 保存の失敗
 func (r *PostRepo) Create(ctx context.Context, post *domain.Post) error {
+	// 挿入して採番値を受け取る
 	err := r.db.QueryRow(ctx, `INSERT INTO posts (user_id, body) VALUES ($1, $2) RETURNING id, created_at`, post.UserID, post.Body).
 		Scan(&post.ID, &post.CreatedAt)
 	return convertError(err)
@@ -99,6 +102,7 @@ func (r *PostRepo) listViews(ctx context.Context, sql string, args ...any) ([]do
 // 引数: ctx (context.Context) 中断と期限, query (domain.PostQuery) 取得条件
 // 戻り値: ([]domain.PostView) 投稿一覧, (error) 取得の失敗
 func (r *PostRepo) ListHome(ctx context.Context, query domain.PostQuery) ([]domain.PostView, error) {
+	// 本人とフォロー中の投稿を新しい順に取得
 	return r.listViews(ctx, buildPostViewSelect()+`
 		AND ($2::bigint = 0 OR p.id < $2::bigint)
 		AND (p.user_id = $1 OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id = $1))
@@ -109,6 +113,7 @@ func (r *PostRepo) ListHome(ctx context.Context, query domain.PostQuery) ([]doma
 // 引数: ctx (context.Context) 中断と期限, query (domain.PostQuery) 取得条件
 // 戻り値: ([]domain.PostView) 投稿一覧, (error) 取得の失敗
 func (r *PostRepo) ListByUser(ctx context.Context, query domain.PostQuery) ([]domain.PostView, error) {
+	// 指定した投稿者の投稿を新しい順に取得
 	return r.listViews(ctx, buildPostViewSelect()+`
 		AND ($2::bigint = 0 OR p.id < $2::bigint) AND p.user_id = $4
 		ORDER BY p.id DESC LIMIT $3`, query.ViewerID, query.Before, query.Limit, query.AuthorID)

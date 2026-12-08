@@ -20,6 +20,7 @@ const (
 // 引数: onFail (http.HandlerFunc) ヘッダーが無いときの応答
 // 戻り値: (func(http.Handler) http.Handler) 次の処理を包む関数
 func RequireCSRFHeader(onFail http.HandlerFunc) func(http.Handler) http.Handler {
+	// 次の処理を包むミドルウェアを返す
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// 状態を変えるのにヘッダーが無いリクエストを拒否
@@ -45,6 +46,7 @@ func isSafeMethod(method string) bool {
 // 引数: next (http.Handler) 包む対象
 // 戻り値: (http.Handler) panic を回復する処理
 func RecoverPanic(next http.Handler) http.Handler {
+	// 次の処理を包むハンドラーを返す
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// panic 時の回復を予約
 		defer respondToPanic(w, r)
@@ -79,6 +81,7 @@ type statusRecorder struct {
 // 引数: code (int) HTTP ステータス
 // 戻り値: なし
 func (w *statusRecorder) WriteHeader(code int) {
+	// ログ用に控えてから本来の書き込み
 	w.status = code
 	w.ResponseWriter.WriteHeader(code)
 }
@@ -87,6 +90,7 @@ func (w *statusRecorder) WriteHeader(code int) {
 // 引数: next (http.Handler) 包む対象
 // 戻り値: (http.Handler) ログを出す処理
 func LogRequest(next http.Handler) http.Handler {
+	// 次の処理を包むハンドラーを返す
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 処理時間とステータスの計測準備
 		start := time.Now()

@@ -10,6 +10,7 @@ import (
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestNewPost(t *testing.T) {
+	// 本文と期待結果の一覧
 	tests := []struct {
 		name    string
 		body    string
@@ -21,6 +22,8 @@ func TestNewPost(t *testing.T) {
 		{"空", "", true},
 		{"空白のみ", " \n\t ", true},
 	}
+
+	// 成否とエラーの種類を確認
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := NewPost(1, tt.body)
@@ -38,6 +41,7 @@ func TestNewPost(t *testing.T) {
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestNewUser(t *testing.T) {
+	// 入力と期待結果の一覧
 	tests := []struct {
 		name                  string
 		handle, display, mail string
@@ -51,6 +55,8 @@ func TestNewUser(t *testing.T) {
 		{"メール形式が不正", "taro", "太郎", "not-an-email", true},
 		{"名前付きメールは不可", "taro", "太郎", "Taro <taro@example.com>", true},
 	}
+
+	// 成否を確認
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := NewUser(NewUserInput{Handle: tt.handle, DisplayName: tt.display, Email: tt.mail, PasswordHash: "hash"})
@@ -65,10 +71,13 @@ func TestNewUser(t *testing.T) {
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestNewUserLowercasesEmail(t *testing.T) {
+	// 大文字を含むメールで作成
 	u, err := NewUser(NewUserInput{Handle: "taro", DisplayName: "太郎", Email: "Taro@Example.com", PasswordHash: "hash"})
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// 小文字に揃うことを確認
 	if u.Email != "taro@example.com" {
 		t.Errorf("email = %q", u.Email)
 	}
@@ -78,9 +87,12 @@ func TestNewUserLowercasesEmail(t *testing.T) {
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestValidatePassword(t *testing.T) {
+	// 短いパスワードは拒否
 	if ValidatePassword("short") == nil {
 		t.Error("短いパスワードが通った")
 	}
+
+	// 十分な長さは許可
 	if ValidatePassword("long-enough-password") != nil {
 		t.Error("正しいパスワードが拒否された")
 	}

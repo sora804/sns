@@ -14,6 +14,7 @@ type UserRepo struct{ store *Store }
 // 引数: _ (context.Context) 未使用, user (*domain.User) 保存対象
 // 戻り値: (error) 重複は ErrConflict
 func (r *UserRepo) Create(_ context.Context, user *domain.User) error {
+	// 排他制御
 	r.store.mu.Lock()
 	defer r.store.mu.Unlock()
 
@@ -37,6 +38,7 @@ func (r *UserRepo) Create(_ context.Context, user *domain.User) error {
 // 引数: candidate (*domain.User) 登録しようとするユーザー
 // 戻り値: (bool) 使用済みなら true
 func (r *UserRepo) isTaken(candidate *domain.User) bool {
+	// ハンドルかメールが一致するユーザーを探す
 	for _, existing := range r.store.users {
 		if strings.EqualFold(existing.Handle, candidate.Handle) || existing.Email == candidate.Email {
 			return true
@@ -49,6 +51,7 @@ func (r *UserRepo) isTaken(candidate *domain.User) bool {
 // 引数: matches (func(*domain.User) bool) 判定条件
 // 戻り値: (*domain.User) 複製, (error) 無ければ ErrNotFound
 func (r *UserRepo) findFirst(matches func(*domain.User) bool) (*domain.User, error) {
+	// 排他制御
 	r.store.mu.Lock()
 	defer r.store.mu.Unlock()
 
@@ -80,6 +83,7 @@ func (r *UserRepo) FindByHandle(_ context.Context, handle string) (*domain.User,
 // 引数: _ (context.Context) 未使用, email (string) メールアドレス
 // 戻り値: (*domain.User) ユーザー, (error) 無ければ ErrNotFound
 func (r *UserRepo) FindByEmail(_ context.Context, email string) (*domain.User, error) {
+	// 小文字に揃えて検索
 	lowered := strings.ToLower(email)
 	return r.findFirst(func(user *domain.User) bool { return user.Email == lowered })
 }
@@ -94,6 +98,7 @@ func (r *UserRepo) FindProfile(ctx context.Context, handle string, viewerID int6
 		return nil, err
 	}
 
+	// 排他制御（FindByHandle 内でもロックするため、検索の後で取る）
 	r.store.mu.Lock()
 	defer r.store.mu.Unlock()
 
@@ -109,6 +114,7 @@ func (r *UserRepo) FindProfile(ctx context.Context, handle string, viewerID int6
 // 引数: userID (int64) 対象
 // 戻り値: followers (int) フォロワー数, following (int) フォロー数
 func (s *Store) countFollows(userID int64) (followers, following int) {
+	// フォロワー数とフォロー数を同時に数える
 	for key := range s.follows {
 		if key.followeeID == userID {
 			followers++
@@ -124,6 +130,7 @@ func (s *Store) countFollows(userID int64) (followers, following int) {
 // 引数: userID (int64) 投稿者
 // 戻り値: (int) 件数
 func (s *Store) countPosts(userID int64) int {
+	// 削除されていない投稿を数える
 	count := 0
 	for id, post := range s.posts {
 		if post.UserID == userID && !s.deleted[id] {

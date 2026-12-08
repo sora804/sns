@@ -8,6 +8,7 @@ import FollowButton from './FollowButton'
  * @returns JSX.Element
  */
 export default function ProfileCard({ profile }: { profile: Profile }) {
+  // ログイン中のユーザーを取得
   const { data: currentUser } = useFetchCurrentUser()
 
   // フォローできるのは、ログイン中に他人を見ている場合だけ

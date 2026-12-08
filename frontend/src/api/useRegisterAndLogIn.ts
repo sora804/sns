@@ -6,6 +6,7 @@ import { useLogInUser, useRegisterUser, type Registration } from './authHooks'
  * @returns { registerThenLogIn, error, isPending } registerThenLogIn には Registration を渡す
  */
 export function useRegisterAndLogIn() {
+  // 画面遷移と2つの更新処理の準備
   const navigate = useNavigate()
   const register = useRegisterUser()
   const logIn = useLogInUser()

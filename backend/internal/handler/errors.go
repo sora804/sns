@@ -67,6 +67,7 @@ func (e *ErrorResponder) NewError(_ context.Context, err error) *gen.ErrorStatus
 // 引数: err (error) 起きたエラー
 // 戻り値: (errorDetail) 応答内容, (bool) 該当があれば true
 func findBusinessError(err error) (errorDetail, bool) {
+	// 認証エラーは2か所で使うので先に定義
 	unauthorized := errorDetail{status: http.StatusUnauthorized, code: "unauthorized", message: "ログインが必要です"}
 
 	// ogen の認証エラーは型で判定

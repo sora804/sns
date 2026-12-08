@@ -10,6 +10,7 @@ import LikeButton from './LikeButton'
  * @returns JSX.Element
  */
 export default function PostCard({ post }: { post: Post }) {
+  // ログイン中のユーザーを取得
   const { data: currentUser } = useFetchCurrentUser()
 
   // 削除できるのは自分の投稿だけ
@@ -23,6 +24,7 @@ export default function PostCard({ post }: { post: Post }) {
       {/* React が自動でエスケープするため、本文に HTML が含まれていても実行されない */}
       <p className="mt-2 whitespace-pre-wrap break-words">{post.body}</p>
 
+      {/* いいねと削除の操作 */}
       <footer className="mt-3 flex items-center gap-4 text-sm">
         <LikeButton post={post} />
         {isOwnPost && <DeletePostButton postId={post.id} />}

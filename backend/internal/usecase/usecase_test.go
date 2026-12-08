@@ -13,25 +13,30 @@ import (
 )
 
 type env struct {
-	auth     *usecase.AuthUsecase
-	posts    *usecase.PostUsecase
-	profiles *usecase.ProfileUsecase
-	follows  *usecase.FollowUsecase
-	likes    *usecase.LikeUsecase
+	auth      *usecase.AuthUsecase
+	posts     *usecase.PostUsecase
+	timelines *usecase.TimelineUsecase
+	profiles  *usecase.ProfileUsecase
+	follows   *usecase.FollowUsecase
+	likes     *usecase.LikeUsecase
 }
 
 // newEnv はメモリ実装でユースケース一式を作る。
 // 引数: なし
 // 戻り値: (*env) テスト環境
 func newEnv() *env {
+	// 軽い設定のハッシュ化とメモリ実装を用意
 	s := memory.New()
 	hasher := security.NewArgon2Hasher(security.Argon2Params{Memory: 8, Time: 1, Threads: 1, KeyLen: 16, SaltLen: 8})
+
+	// ユースケースの組み立て
 	return &env{
-		auth:     usecase.NewAuthUsecase(s.Users, s.Sessions, hasher),
-		posts:    usecase.NewPostUsecase(s.Posts, s.Users),
-		profiles: usecase.NewProfileUsecase(s.Users),
-		follows:  usecase.NewFollowUsecase(s.Users, s.Follows),
-		likes:    usecase.NewLikeUsecase(s.Posts, s.Likes),
+		auth:      usecase.NewAuthUsecase(s.Users, s.Sessions, hasher),
+		posts:     usecase.NewPostUsecase(s.Posts),
+		timelines: usecase.NewTimelineUsecase(s.Posts, s.Users),
+		profiles:  usecase.NewProfileUsecase(s.Users),
+		follows:   usecase.NewFollowUsecase(s.Users, s.Follows),
+		likes:     usecase.NewLikeUsecase(s.Posts, s.Likes),
 	}
 }
 
@@ -46,6 +51,7 @@ func registerInput(handle, email string) usecase.RegisterInput {
 // 引数: t (*testing.T) テストの実行状態, handle (string) ハンドル
 // 戻り値: (*domain.User) 登録したユーザー
 func (e *env) user(t *testing.T, handle string) *domain.User {
+	// 登録し、失敗したら打ち切り
 	t.Helper()
 	u, err := e.auth.Register(context.Background(), registerInput(handle, handle+"@example.com"))
 	if err != nil {
@@ -58,12 +64,17 @@ func (e *env) user(t *testing.T, handle string) *domain.User {
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestRegisterDuplicate(t *testing.T) {
+	// 登録済みユーザーを用意
 	e := newEnv()
 	e.user(t, "taro")
+
+	// ハンドルの重複
 	_, err := e.auth.Register(context.Background(), registerInput("TARO", "other@example.com"))
 	if !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("ハンドル重複(大文字小文字違い)が ErrConflict にならない: %v", err)
 	}
+
+	// メールの重複
 	_, err = e.auth.Register(context.Background(), registerInput("jiro", "taro@example.com"))
 	if !errors.Is(err, domain.ErrConflict) {
 		t.Errorf("メール重複が ErrConflict にならない: %v", err)
@@ -74,6 +85,7 @@ func TestRegisterDuplicate(t *testing.T) {
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestRegisterWeakPassword(t *testing.T) {
+	// 短いパスワードの登録は入力エラー
 	input := registerInput("taro", "t@example.com")
 	input.Password = "short"
 	_, err := newEnv().auth.Register(context.Background(), input)
@@ -86,10 +98,12 @@ func TestRegisterWeakPassword(t *testing.T) {
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestLoginAndAuthenticate(t *testing.T) {
+	// ユーザーを用意
 	e := newEnv()
 	ctx := context.Background()
 	u := e.user(t, "taro")
 
+	// ログインして認証
 	token, _, err := e.auth.Login(ctx, "TARO@example.com", "password123")
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +113,7 @@ func TestLoginAndAuthenticate(t *testing.T) {
 		t.Fatalf("Authenticate = %v, %v", got, err)
 	}
 
+	// 誤った認証情報は拒否
 	if _, _, err := e.auth.Login(ctx, "taro@example.com", "wrong-password"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Errorf("誤ったパスワード: %v", err)
 	}
@@ -106,6 +121,7 @@ func TestLoginAndAuthenticate(t *testing.T) {
 		t.Errorf("存在しないメール: %v", err)
 	}
 
+	// ログアウト後は認証できない
 	if err := e.auth.Logout(ctx, token); err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +134,7 @@ func TestLoginAndAuthenticate(t *testing.T) {
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestDeletePostOnlyByOwner(t *testing.T) {
+	// alice の投稿を用意
 	e := newEnv()
 	ctx := context.Background()
 	a, b := e.user(t, "alice"), e.user(t, "bob")
@@ -125,9 +142,13 @@ func TestDeletePostOnlyByOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// 他人は削除できない
 	if err := e.posts.Delete(ctx, b.ID, p.ID); !errors.Is(err, domain.ErrForbidden) {
 		t.Errorf("他人の投稿を削除できた: %v", err)
 	}
+
+	// 本人は削除でき、以後は取得できない
 	if err := e.posts.Delete(ctx, a.ID, p.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -140,10 +161,12 @@ func TestDeletePostOnlyByOwner(t *testing.T) {
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestHomeTimelineShowsOnlyFollowed(t *testing.T) {
+	// 3人のユーザーを用意
 	e := newEnv()
 	ctx := context.Background()
 	me, followed, stranger := e.user(t, "myself"), e.user(t, "followed"), e.user(t, "stranger")
 
+	// 各自が投稿し、1人だけフォロー
 	mustPost := func(u *domain.User, body string) {
 		t.Helper()
 		if _, err := e.posts.Create(ctx, u.ID, body); err != nil {
@@ -157,7 +180,8 @@ func TestHomeTimelineShowsOnlyFollowed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := e.posts.ListHome(ctx, usecase.ListInput{ViewerID: me.ID})
+	// 本人とフォロー中の投稿だけが出ることを確認
+	page, err := e.timelines.ListHome(ctx, usecase.ListInput{ViewerID: me.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +196,7 @@ func TestHomeTimelineShowsOnlyFollowed(t *testing.T) {
 
 	// フォロー解除すると表示されなくなる
 	_ = e.follows.Unfollow(ctx, me.ID, "followed")
-	page, _ = e.posts.ListHome(ctx, usecase.ListInput{ViewerID: me.ID})
+	page, _ = e.timelines.ListHome(ctx, usecase.ListInput{ViewerID: me.ID})
 	if len(page.Items) != 1 || page.Items[0].Body != "mine" {
 		t.Errorf("フォロー解除後の timeline = %v", page.Items)
 	}
@@ -182,6 +206,7 @@ func TestHomeTimelineShowsOnlyFollowed(t *testing.T) {
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestTimelinePagination(t *testing.T) {
+	// 投稿を5件用意
 	e := newEnv()
 	ctx := context.Background()
 	u := e.user(t, "taro")
@@ -190,15 +215,21 @@ func TestTimelinePagination(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p1, _ := e.posts.ListHome(ctx, usecase.ListInput{ViewerID: u.ID, Limit: 2})
+
+	// 1ページ目
+	p1, _ := e.timelines.ListHome(ctx, usecase.ListInput{ViewerID: u.ID, Limit: 2})
 	if len(p1.Items) != 2 || p1.NextCursor == 0 || p1.Items[0].Body != "post-5" {
 		t.Fatalf("1ページ目 = %+v", p1)
 	}
-	p2, _ := e.posts.ListHome(ctx, usecase.ListInput{ViewerID: u.ID, Cursor: p1.NextCursor, Limit: 2})
+
+	// 2ページ目
+	p2, _ := e.timelines.ListHome(ctx, usecase.ListInput{ViewerID: u.ID, Cursor: p1.NextCursor, Limit: 2})
 	if len(p2.Items) != 2 || p2.Items[0].Body != "post-3" {
 		t.Fatalf("2ページ目 = %+v", p2)
 	}
-	p3, _ := e.posts.ListHome(ctx, usecase.ListInput{ViewerID: u.ID, Cursor: p2.NextCursor, Limit: 2})
+
+	// 最終ページは続きなし
+	p3, _ := e.timelines.ListHome(ctx, usecase.ListInput{ViewerID: u.ID, Cursor: p2.NextCursor, Limit: 2})
 	if len(p3.Items) != 1 || p3.NextCursor != 0 || p3.Items[0].Body != "post-1" {
 		t.Fatalf("3ページ目 = %+v", p3)
 	}
@@ -208,8 +239,11 @@ func TestTimelinePagination(t *testing.T) {
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestFollowSelfRejected(t *testing.T) {
+	// ユーザーを用意
 	e := newEnv()
 	u := e.user(t, "taro")
+
+	// 自分と存在しない相手はフォローできない
 	if err := e.follows.Follow(context.Background(), u.ID, "taro"); !errors.Is(err, domain.ErrValidation) {
 		t.Errorf("自分をフォローできた: %v", err)
 	}
@@ -222,11 +256,13 @@ func TestFollowSelfRejected(t *testing.T) {
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestLikeIsIdempotentAndCounted(t *testing.T) {
+	// 投稿を用意
 	e := newEnv()
 	ctx := context.Background()
 	a, b := e.user(t, "alice"), e.user(t, "bob")
 	p, _ := e.posts.Create(ctx, a.ID, "hello")
 
+	// いいねの件数と閲覧者ごとの状態を確認
 	for i := 0; i < 2; i++ { // 2回押しても1件
 		if err := e.likes.Like(ctx, b.ID, p.ID); err != nil {
 			t.Fatal(err)
@@ -241,6 +277,7 @@ func TestLikeIsIdempotentAndCounted(t *testing.T) {
 		t.Error("他人のいいねが自分のものとして見えている")
 	}
 
+	// 取り消しと存在しない投稿を確認
 	_ = e.likes.Unlike(ctx, b.ID, p.ID)
 	got, _ = e.posts.Get(ctx, p.ID, b.ID)
 	if got.LikeCount != 0 {
@@ -255,12 +292,14 @@ func TestLikeIsIdempotentAndCounted(t *testing.T) {
 // 引数: t (*testing.T) テストの実行状態
 // 戻り値: なし
 func TestProfileCounts(t *testing.T) {
+	// 投稿とフォローを用意
 	e := newEnv()
 	ctx := context.Background()
 	a, b := e.user(t, "alice"), e.user(t, "bob")
 	_, _ = e.posts.Create(ctx, a.ID, "x")
 	_ = e.follows.Follow(ctx, b.ID, "alice")
 
+	// 件数と関係を確認
 	p, err := e.profiles.FindProfile(ctx, "alice", b.ID)
 	if err != nil {
 		t.Fatal(err)

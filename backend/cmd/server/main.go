@@ -25,6 +25,7 @@ import (
 // 引数: なし
 // 戻り値: なし
 func main() {
+	// 実行と失敗時の終了
 	if err := run(); err != nil {
 		slog.Error("起動に失敗", "err", err)
 		os.Exit(1)
@@ -102,7 +103,8 @@ func buildRouter(pool *pgxpool.Pool, cookieSecure bool) (http.Handler, error) {
 	// ユースケースと handler
 	return handler.NewRouter(handler.Deps{
 		Auth:         usecase.NewAuthUsecase(repos.Users, repos.Sessions, hasher),
-		Posts:        usecase.NewPostUsecase(repos.Posts, repos.Users),
+		Posts:        usecase.NewPostUsecase(repos.Posts),
+		Timelines:    usecase.NewTimelineUsecase(repos.Posts, repos.Users),
 		Profiles:     usecase.NewProfileUsecase(repos.Users),
 		Follows:      usecase.NewFollowUsecase(repos.Users, repos.Follows),
 		Likes:        usecase.NewLikeUsecase(repos.Posts, repos.Likes),
@@ -114,12 +116,15 @@ func buildRouter(pool *pgxpool.Pool, cookieSecure bool) (http.Handler, error) {
 // 引数: addr (string) 待ち受け先, router (http.Handler) 処理
 // 戻り値: (*http.Server) 未起動のサーバー
 func newHTTPServer(addr string, router http.Handler) *http.Server {
+	// 接続を占有され続けないためのタイムアウト値
 	const (
 		readHeaderTimeout = 5 * time.Second
 		readTimeout       = 15 * time.Second
 		writeTimeout      = 30 * time.Second
 		idleTimeout       = 60 * time.Second
 	)
+
+	// サーバーの組み立て
 	return &http.Server{
 		Addr:              addr,
 		Handler:           router,
@@ -152,6 +157,7 @@ func serveUntilStopped(ctx context.Context, server *http.Server) error {
 // 引数: server (*http.Server) サーバー
 // 戻り値: (error) 時間内に止められなかった場合など
 func shutdownServer(server *http.Server) error {
+	// 停止の開始を記録
 	const shutdownTimeout = 10 * time.Second
 	slog.Info("停止します")
 

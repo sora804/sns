@@ -11,6 +11,7 @@ import SubmitButton from '../components/SubmitButton'
  * @returns JSX.Element
  */
 export default function LoginPage() {
+  // ログイン状態の取得
   const { data: currentUser } = useFetchCurrentUser()
 
   // ログイン済みならホームへ
@@ -29,6 +30,7 @@ export default function LoginPage() {
  * @returns JSX.Element
  */
 function LoginForm() {
+  // 画面遷移、ログイン処理、入力値の準備
   const navigate = useNavigate()
   const logIn = useLogInUser()
   const [email, setEmail] = useState('')

@@ -9,6 +9,7 @@ import NotFoundPage from './NotFoundPage'
  * @returns JSX.Element
  */
 export default function PostPage() {
+  // URL から投稿 ID を取得
   const postId = Number(useParams().id)
 
   // 正の整数でないIDは API に問い合わせない
@@ -24,6 +25,7 @@ export default function PostPage() {
  * @returns JSX.Element
  */
 function PostDetail({ postId }: { postId: number }) {
+  // 投稿の取得
   const post = useFetchPost(postId)
 
   // 読み込み中と取得失敗

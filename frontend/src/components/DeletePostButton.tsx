@@ -6,6 +6,7 @@ import { useDeletePost } from '../api/postHooks'
  * @returns JSX.Element
  */
 export default function DeletePostButton({ postId }: { postId: number }) {
+  // 削除処理の準備
   const deletePost = useDeletePost()
 
   /**

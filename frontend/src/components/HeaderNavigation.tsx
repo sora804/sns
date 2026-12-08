@@ -6,6 +6,7 @@ import { useFetchCurrentUser, useLogOutUser } from '../api/authHooks'
  * @returns JSX.Element
  */
 export default function HeaderNavigation() {
+  // ログイン中のユーザーを取得
   const { data: currentUser } = useFetchCurrentUser()
 
   // ログイン状態による出し分け
@@ -38,6 +39,7 @@ function MemberLinks({ handle }: { handle: string }) {
  * @returns JSX.Element
  */
 function LogOutButton() {
+  // ログアウト処理と画面遷移の準備
   const logOut = useLogOutUser()
   const navigate = useNavigate()
 

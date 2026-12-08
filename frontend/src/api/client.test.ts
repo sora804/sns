@@ -11,10 +11,13 @@ describe('unwrapResponse', () => {
   })
 
   it('エラー応答は内容を持つ ApiError にする', () => {
+    // エラー応答を用意
     const result = {
       error: { code: 'validation_error', message: '入力が正しくありません', field: 'body' },
       response: new Response(null, { status: 400 }),
     }
+
+    // ApiError の型と内容を確認
     expect(() => unwrapResponse(result)).toThrow(ApiError)
     expect(() => unwrapResponse(result)).toThrow(
       expect.objectContaining({ status: 400, code: 'validation_error', field: 'body' }),
@@ -22,6 +25,7 @@ describe('unwrapResponse', () => {
   })
 
   it('本文の無いエラー応答は既定値を使う', () => {
+    // 状態コードだけから既定値が入ることを確認
     expect(() => unwrapResponse({ response: new Response(null, { status: 500 }) })).toThrow(
       expect.objectContaining({ status: 500, code: 'error', message: 'エラーが発生しました' }),
     )

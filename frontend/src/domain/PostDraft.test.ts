@@ -11,6 +11,7 @@ describe('PostDraft', () => {
   })
 
   it('140文字を超えると投稿できない', () => {
+    // 141文字では残りが負になり投稿できないことを確認
     const draft = new PostDraft('あ'.repeat(141))
     expect(draft.countRemainingCharacters()).toBe(-1)
     expect(draft.isSubmittable()).toBe(false)

@@ -1,0 +1,108 @@
+package usecase
+
+import (
+	"context"
+
+	"github.com/sora804/sns/backend/internal/domain"
+)
+
+// Page は一覧の1ページ分。NextCursor が 0 なら続きはない。
+type Page struct {
+	Items      []domain.PostView
+	NextCursor int64
+}
+
+// ListInput は一覧取得の入力値。
+type ListInput struct {
+	ViewerID int64 // 未ログインなら 0
+	Cursor   int64 // 0 なら先頭から
+	Limit    int   // 0 以下なら既定の件数
+}
+
+type TimelineUsecase struct {
+	posts domain.PostRepository
+	users domain.UserRepository
+}
+
+// NewTimelineUsecase は投稿一覧の手順を作る。
+// 引数: posts (domain.PostRepository) 投稿保存先, users (domain.UserRepository) ユーザー保存先
+// 戻り値: (*TimelineUsecase) 作った手順
+func NewTimelineUsecase(posts domain.PostRepository, users domain.UserRepository) *TimelineUsecase {
+	return &TimelineUsecase{posts: posts, users: users}
+}
+
+// ListHome はホームのタイムラインを1ページ分返す。
+// 引数: ctx (context.Context) 中断と期限, input (ListInput) 閲覧者と位置
+// 戻り値: (*Page) 1ページ分, (error) 取得の失敗
+func (u *TimelineUsecase) ListHome(ctx context.Context, input ListInput) (*Page, error) {
+	// 次ページ判定のため1件多く取得
+	query := buildPostQuery(input)
+	items, err := u.posts.ListHome(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+
+	// ページに分割
+	return paginatePosts(items, query.Limit-1), nil
+}
+
+// ListByUser は指定ユーザーの投稿を1ページ分返す。
+// 引数: ctx (context.Context) 中断と期限, handle (string) 投稿者のハンドル, input (ListInput) 閲覧者と位置
+// 戻り値: (*Page) 1ページ分, (error) 投稿者が無ければ ErrNotFound
+func (u *TimelineUsecase) ListByUser(ctx context.Context, handle string, input ListInput) (*Page, error) {
+	// 投稿者の特定
+	author, err := u.users.FindByHandle(ctx, handle)
+	if err != nil {
+		return nil, err
+	}
+
+	// 次ページ判定のため1件多く取得
+	query := buildPostQuery(input)
+	query.AuthorID = author.ID
+	items, err := u.posts.ListByUser(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+
+	// ページに分割
+	return paginatePosts(items, query.Limit-1), nil
+}
+
+// buildPostQuery は入力から取得条件を作る。Limit は次ページ判定用に1件多い。
+// 引数: input (ListInput) 閲覧者と位置
+// 戻り値: (domain.PostQuery) 取得条件
+func buildPostQuery(input ListInput) domain.PostQuery {
+	return domain.PostQuery{ViewerID: input.ViewerID, Before: input.Cursor, Limit: clampLimit(input.Limit) + 1}
+}
+
+// clampLimit は1ページの件数を許可範囲に収める。
+// 引数: requested (int) 要求された件数
+// 戻り値: (int) 実際に使う件数
+func clampLimit(requested int) int {
+	// 件数の既定値と上限
+	const (
+		defaultLimit = 20
+		maxLimit     = 50
+	)
+
+	// 未指定は既定値
+	if requested <= 0 {
+		return defaultLimit
+	}
+
+	// 上限で打ち切り
+	return min(requested, maxLimit)
+}
+
+// paginatePosts は limit+1 件取得した結果から、次ページの有無を判定する。
+// 引数: items ([]domain.PostView) 取得結果, limit (int) 1ページの件数
+// 戻り値: (*Page) 1ページ分
+func paginatePosts(items []domain.PostView, limit int) *Page {
+	// 続きが無い場合
+	if len(items) <= limit {
+		return &Page{Items: items}
+	}
+
+	// 続きがある場合は切り詰めてカーソルを設定
+	return &Page{Items: items[:limit], NextCursor: items[limit-1].ID}
+}

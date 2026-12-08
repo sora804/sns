@@ -16,6 +16,7 @@ type Config struct {
 // 引数: なし
 // 戻り値: (*Config) 設定, (error) DATABASE_URL が未設定
 func Load() (*Config, error) {
+	// 既定値の定義
 	const defaultPort = "8080"
 
 	// 設定値の読み込み
@@ -37,6 +38,7 @@ func Load() (*Config, error) {
 // 引数: key (string) 環境変数名, fallback (string) 既定値
 // 戻り値: (string) 読んだ値か既定値
 func getEnvOrDefault(key, fallback string) string {
+	// 空でなければ環境変数の値、空なら既定値
 	if value := os.Getenv(key); value != "" {
 		return value
 	}
